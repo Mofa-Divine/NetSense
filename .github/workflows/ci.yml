@@ -1,0 +1,86 @@
+name: NetSense Backend CI/CD Workflow
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build-and-test:
+    name: Build & Test Node.js Backend Service
+    runs-on: ubuntu-latest
+
+    services:
+      # Provision a temporary Postgres container for dynamic schema migrations during tests (if mock isn't used)
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: netsense_db
+          POSTGRES_USER: netsense_admin
+          POSTGRES_PASSWORD: supersecretpassword
+        ports:
+          - 5432:5432
+        # Health check to ensure PostgreSQL is fully booted before kicking off standard tests
+        options: >-
+          --health-cmd "pg_isready -H localhost -U netsense_admin -d netsense_db"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      # Provision a temporary Redis cache container to handle BullMQ queue tests
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    strategy:
+      matrix:
+        node-version: [18.x, 20.x]
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js Environment (${{ matrix.node-version }})
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+          cache-dependency-path: './package-lock.json'
+
+      - name: Install Project Dependencies
+        run: |
+          npm ci
+
+      - name: Run Global TypeScript Compilation Verification
+        run: |
+          npm run lint
+
+      - name: Execute Backend Integration Tests with Coverage Coverage
+        env:
+          NODE_ENV: test
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DB_NAME: netsense_db
+          DB_USER: netsense_admin
+          DB_PASSWORD: supersecretpassword
+          REDIS_HOST: localhost
+          REDIS_PORT: 6379
+        run: |
+          # Runs Jest inside the backend test context
+          npx jest --config=backend/jest.config.json --coverage --detectOpenHandles --forceExit
+
+      - name: Upload Test Coverage Asset Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report-node-${{ matrix.node-version }}
+          path: ./coverage
+          retention-days: 7

@@ -1,0 +1,13 @@
+{
+  "testEnvironment": "node",
+  "testMatch": [
+    "**/backend/**/*.test.js"
+  ],
+  "verbose": true,
+  "collectCoverageFrom": [
+    "backend/**/*.js",
+    "!backend/db.js"
+  ],
+  "coverageDirectory": "coverage",
+  "coverageReporters": ["text", "lcov", "json-summary"]
+}
